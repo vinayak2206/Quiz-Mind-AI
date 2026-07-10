@@ -1,0 +1,103 @@
+{
+  "theme_strategy": {
+    "name": "Neo-Brutalist Soft Pastel & Gamified Utility",
+    "rationale": "Breaks the generic SaaS 'AI-slop' aesthetic. Employs high-contrast tactile elements (bold borders, offset shadows) and soft pastel backgrounds to reduce cognitive load while maintaining an energetic, game-like experience ideal for students.",
+    "dark_mode": "Required. Adapts to 'Cyberpunk Neon Arcade' style with dark backgrounds and glowing bright accents."
+  },
+  "typography": {
+    "fonts": {
+      "heading": "'Outfit', sans-serif",
+      "body": "'DM Sans', sans-serif"
+    },
+    "scale": {
+      "h1": "text-4xl sm:text-5xl lg:text-6xl font-black tracking-tighter uppercase",
+      "h2": "text-2xl sm:text-3xl lg:text-4xl font-extrabold tracking-tight",
+      "h3": "text-xl sm:text-2xl font-bold tracking-tight",
+      "body": "text-base font-medium leading-relaxed",
+      "labels": "text-xs font-bold tracking-[0.2em] uppercase"
+    }
+  },
+  "colors": {
+    "light": {
+      "background": "46 42% 98%",
+      "foreground": "0 0% 4%",
+      "primary": "15 100% 57%",
+      "primary_foreground": "0 0% 100%",
+      "secondary": "49 100% 73%",
+      "secondary_foreground": "0 0% 4%",
+      "accent": "186 100% 50%",
+      "muted": "46 22% 90%",
+      "border": "0 0% 4%",
+      "card": "0 0% 100%"
+    },
+    "dark": {
+      "background": "240 12% 7%",
+      "foreground": "46 42% 98%",
+      "primary": "15 100% 57%",
+      "primary_foreground": "0 0% 100%",
+      "secondary": "49 100% 73%",
+      "secondary_foreground": "240 12% 7%",
+      "accent": "186 100% 50%",
+      "muted": "240 10% 20%",
+      "border": "46 42% 98%",
+      "card": "240 8% 12%"
+    }
+  },
+  "layouts": {
+    "dashboard": "Bento Grid Strategy: High density with tight gaps (gap-4 or gap-6). Use explicitly defined spans (e.g., col-span-2 row-span-2 for primary chart, col-span-1 for stats). Avoid perfect symmetry.",
+    "quiz_interface": "Immersive focus mode. Maximum 800px width container. Clean centered question, huge interactive option cards (A, B, C, D) with neo-brutalist hover states. Floating action bar at bottom for navigation.",
+    "spacing": "Generous Spacing: Use p-6, p-8, p-12 for containers. Containers with borders MUST have internal padding to prevent text collision."
+  },
+  "components": {
+    "surfaces": "Neumorphism (Tactile Variant). Cards and buttons use solid backgrounds with 2px-3px solid borders (border-foreground) and a hard offset shadow: shadow-[4px_4px_0px_0px_hsl(var(--foreground))].",
+    "buttons": "Pill-shaped or chunky rectangles with hard offset shadows. On :active, translate the button down/right by 4px and remove the shadow to simulate a physical button press.",
+    "inputs": "Shadcn UI customized with hard borders (border-2 border-foreground). No generic blue focus rings. Use focus:ring-0 focus:outline-none focus:border-primary.",
+    "charts": "Use Recharts. Disable standard grid lines. Use thick stroke widths (strokeWidth={3}) and vibrant primary/accent colors. Add dark tooltips with rounded borders.",
+    "toast": "Use Sonner component at top-right. Apply hard borders and offset shadows to the toast container.",
+    "gamification": "Include visible streak counters (with fire icons), XP progress bars (thick heights, e.g., h-4 or h-6, rounded-full, bright fills), and achievement badges."
+  },
+  "motion": {
+    "hover": "-translate-y-1 transition-transform duration-200 ease-out",
+    "click": "translate-x-[4px] translate-y-[4px] shadow-none transition-all duration-75",
+    "entrance": "Staggered fade-up for bento grid cards using framer-motion.",
+    "accessibility": "Always respect prefers-reduced-motion media query."
+  },
+  "image_urls": {
+    "landing_hero": {
+      "url": "https://images.pexels.com/photos/3807755/pexels-photo-3807755.jpeg",
+      "description": "Student studying happily on laptop, ideal for landing page hero or 'Success' screens."
+    },
+    "gamification_badges": {
+      "url": "https://images.pexels.com/photos/31622947/pexels-photo-31622947.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940",
+      "description": "Colorful 3D abstract shapes, perfect for masking/cropping into XP badges or level-up graphics."
+    },
+    "library_background": {
+      "url": "https://images.pexels.com/photos/8199555/pexels-photo-8199555.jpeg",
+      "description": "Student in library. Useful for auth page split-screen background or course selection covers."
+    }
+  },
+  "dependencies_to_install": [
+    "yarn add @phosphor-icons/react framer-motion recharts sonner"
+  ],
+  "instructions_to_main_agent": [
+    "1. Update index.html to include Google Fonts: Outfit (wght 400,700,900) and DM Sans (wght 400,500,700).",
+    "2. Update tailwind.config.js with 'Outfit' and 'DM Sans' in the theme.fontFamily.",
+    "3. Replace all variables in src/index.css with the colors provided in this JSON.",
+    "4. Add a custom utility class `.neo-shadow { box-shadow: 4px 4px 0px 0px hsl(var(--foreground)); }` in src/index.css.",
+    "5. Whenever you create a Card, Button, or Input component, apply `border-2 border-foreground neo-shadow` for the tactile Neo-brutalist feel.",
+    "6. Build the Dashboard using the Bento Grid strategy. Don't use simple flex columns.",
+    "7. Implement light and dark mode toggles; the hard shadows and borders must adapt using the `foreground` variable.",
+    "8. Include gamification features visibly on the dashboard (XP, Streaks, Badges)."
+  ],
+  "UNIVERSAL GUIDELINES FOR MAIN AGENT": [
+    "NEVER use Inter, Roboto, Open Sans, or Lato for headings. Use Outfit.",
+    "NEVER use generic AI emoji (🤖🧠💭). Use high-quality Phosphor icons.",
+    "NEVER center-align everything. Left-align text blocks; center-align only specific hero moments.",
+    "Always apply a hard-edge shadow `neo-shadow` for cards and buttons to match the Neo-brutalist theme.",
+    "Do NOT use pure #000000 or #FFFFFF for backgrounds. Use the provided variables.",
+    "Add `data-testid` to all interactive and key informational elements.",
+    "DO NOT use complete `transparent` background in header, overlays, or any surface that has content under it.",
+    "Never apply universal transition like `transition: all`. Target specific properties.",
+    "Do not add text-align: center to the root App container."
+  ]
+}
