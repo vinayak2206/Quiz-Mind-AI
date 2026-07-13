@@ -1,201 +1,206 @@
-"""Gemini LLM service for quiz generation, feedback, chat, and notes."""
 import os
 import json
 import re
-import uuid
-from emergentintegrations.llm.chat import LlmChat, UserMessage
-
-
-EMERGENT_LLM_KEY = os.environ.get("EMERGENT_LLM_KEY", "")
-MODEL_PROVIDER = "gemini"
-MODEL_NAME = "gemini-3-flash-preview"
-
-
-def _new_chat(system_message: str, session_id: str | None = None) -> LlmChat:
-    return LlmChat(
-        api_key=EMERGENT_LLM_KEY,
-        session_id=session_id or f"quizmind-{uuid.uuid4()}",
-        system_message=system_message,
-    ).with_model(MODEL_PROVIDER, MODEL_NAME)
+import requests
 
 
 def _extract_json(text: str):
-    """Extract the first JSON array or object from a text blob."""
-    # Try direct parse first
     try:
         return json.loads(text)
     except Exception:
         pass
-    # Try to find ```json ... ``` block
+
     m = re.search(r"```(?:json)?\s*(\{.*?\}|\[.*?\])\s*```", text, re.DOTALL)
     if m:
         try:
             return json.loads(m.group(1))
         except Exception:
             pass
-    # Fallback: first { ... } or [ ... ]
-    m = re.search(r"(\[.*\]|\{.*\})", text, re.DOTALL)
+
+    m = re.search(r"(\{.*\}|\[.*\])", text, re.DOTALL)
     if m:
         try:
             return json.loads(m.group(1))
         except Exception:
             pass
+
     return None
 
 
+async def _ask(prompt: str):
+    try:
+        response = requests.post(
+            "https://openrouter.ai/api/v1/chat/completions",
+            headers={
+                "Authorization": f"Bearer {os.getenv('OPENROUTER_API_KEY')}",
+                "Content-Type": "application/json",
+            },
+            json={
+                "model": "openrouter/free",
+                "messages": [
+                    {
+                        "role": "user",
+                        "content": prompt
+                    }
+                ]
+            },
+            timeout=120,
+        )
+
+        response.raise_for_status()
+
+        return response.json()["choices"][0]["message"]["content"]
+
+    except Exception as e:
+        raise Exception(f"OpenRouter API Error: {e}")
+
 async def generate_quiz(
     *,
-    source_text: str | None,
-    topic: str | None,
-    num_questions: int,
-    difficulty: str,
-    question_type: str,
-) -> dict:
-    """Generate a quiz. Returns dict with title, topic, and questions[]."""
-
-    type_desc = {
-        "mcq": "multiple choice with 4 options",
-        "true_false": "true/false",
-        "fill_blank": "fill-in-the-blank (short single-word or phrase answer)",
-        "short_answer": "short answer (1-2 sentence expected answer)",
-        "mixed": "a mix of MCQ, True/False, Fill-in-the-blank, and Short Answer types",
-    }.get(question_type, "multiple choice with 4 options")
+    source_text,
+    topic,
+    num_questions,
+    difficulty,
+    question_type,
+):
 
     if source_text:
-        source_block = f"STUDY MATERIAL (base ALL questions strictly on this):\n\"\"\"\n{source_text[:12000]}\n\"\"\""
-        subject_line = "Derive the subject/topic from the study material."
+        context = source_text[:12000]
+        source = f"Study Material:\n{context}"
     else:
-        source_block = f"TOPIC: {topic}"
-        subject_line = f"The topic is: {topic}"
+        source = f"Topic: {topic}"
 
-    system = (
-        "You are an expert exam question generator. You output ONLY valid JSON, no prose, "
-        "no markdown fences. All questions must be factually correct and unambiguous."
-    )
+    prompt = f"""
+{source}
 
-    user_prompt = f"""{source_block}
+Generate EXACTLY {num_questions} {difficulty} difficulty quiz questions.
 
-Generate a {difficulty} difficulty quiz with EXACTLY {num_questions} questions of type: {type_desc}.
-{subject_line}
+Question Type:
+{question_type}
 
-Return ONLY a JSON object with this exact schema:
+Return ONLY valid JSON.
+
+Schema:
+
 {{
-  "title": "Short quiz title (max 8 words)",
-  "topic": "Main subject/topic",
+  "title": "Quiz",
+  "topic": "{topic if topic else 'Study Material'}",
   "questions": [
     {{
       "id": "q1",
-      "type": "mcq" | "true_false" | "fill_blank" | "short_answer",
+      "type": "mcq",
       "question": "Question text",
-      "options": ["A","B","C","D"],           // ONLY for mcq. For true_false use ["True","False"]. Omit or [] otherwise.
-      "correct_answer": "The correct answer (must match one option for mcq/tf; concise phrase for others)",
-      "explanation": "1-3 sentence explanation of WHY the correct answer is right",
-      "concept": "Short subtopic/concept tag (e.g. 'Photosynthesis')",
-      "difficulty": "easy" | "medium" | "hard"
+      "options": [
+        "A) Option 1",
+        "B) Option 2",
+        "C) Option 3",
+        "D) Option 4"
+      ],
+      "correct_answer": "B) Option 2",
+      "explanation": "Explain why this answer is correct.",
+      "concept": "Concept name",
+      "difficulty": "{difficulty}"
     }}
   ]
 }}
 
-Rules:
-- IDs go q1, q2, ... in order.
-- For "mixed" type, vary types across questions.
-- correct_answer for MCQ MUST be one of the options verbatim.
-- Do NOT wrap in code fences. Output raw JSON only."""
+IMPORTANT RULES:
 
-    chat = _new_chat(system)
-    response = await chat.send_message(UserMessage(text=user_prompt))
-    data = _extract_json(response)
-    if not data or "questions" not in data:
-        raise ValueError("Could not parse quiz JSON from AI response")
-    # Normalize ids
-    for i, q in enumerate(data["questions"], 1):
-        q["id"] = f"q{i}"
-        q.setdefault("options", [])
-        q.setdefault("difficulty", difficulty)
-        q.setdefault("concept", data.get("topic", "General"))
-    return data
+1. Generate exactly {num_questions} questions.
+2. Each MCQ must have exactly 4 options.
+3. Prefix every option with A), B), C), and D).
+4. The field "correct_answer" MUST contain the COMPLETE option text, NOT just A, B, C, or D.
+5. "correct_answer" must exactly match one of the values in the options array.
+6. Do NOT use markdown.
+7. Do NOT wrap the response in ```json.
+8. Return raw JSON only.
+"""
 
+    text = await _ask(prompt)
 
-async def evaluate_short_answer(question: str, correct: str, user_answer: str) -> bool:
-    """Use AI to judge whether a short answer / fill-blank is essentially correct."""
-    if not user_answer or not user_answer.strip():
-        return False
-    system = "You are a strict but fair grader. Reply with ONLY 'YES' or 'NO'."
-    prompt = f"""Question: {question}
-Expected answer: {correct}
-Student answer: {user_answer}
+    data = _extract_json(text)
 
-Is the student's answer essentially correct in meaning (allow minor typos, casing, synonyms)? Answer YES or NO."""
-    chat = _new_chat(system)
-    reply = (await chat.send_message(UserMessage(text=prompt))).strip().upper()
-    return reply.startswith("YES")
-
-
-async def generate_performance_feedback(quiz_topic: str, breakdown: list[dict]) -> dict:
-    """Given per-question breakdown, return AI feedback: weak/strong topics and recommendations."""
-    system = (
-        "You are an encouraging AI tutor. Analyze quiz results and give constructive feedback. "
-        "Output ONLY valid JSON, no fences, no prose."
-    )
-    prompt = f"""Quiz topic: {quiz_topic}
-Per-question results (concept, correct?):
-{json.dumps(breakdown, indent=2)}
-
-Return ONLY this JSON:
-{{
-  "summary": "2-3 sentence overall performance summary in a warm, motivating tone.",
-  "strong_topics": ["concept1", "concept2"],
-  "weak_topics": ["conceptX"],
-  "recommendations": ["Actionable study tip 1", "Actionable study tip 2", "Actionable study tip 3"],
-  "confidence_score": 0-100
-}}"""
-    chat = _new_chat(system)
-    reply = await chat.send_message(UserMessage(text=prompt))
-    data = _extract_json(reply)
     if not data:
-        return {
-            "summary": "Great effort! Review the questions you missed and try again.",
-            "strong_topics": [],
-            "weak_topics": [],
-            "recommendations": ["Revisit the topics you got wrong.", "Retake the quiz after review."],
-            "confidence_score": 60,
-        }
+        raise Exception("Invalid AI response")
+
     return data
 
+async def evaluate_short_answer(question, correct, user_answer):
 
-async def chat_with_material(material_text: str | None, history: list[dict], user_message: str) -> str:
-    """Non-streaming chat reply grounded (optionally) on uploaded material."""
-    system = (
-        "You are QuizMind, a friendly AI study assistant. Explain clearly, "
-        "use short paragraphs, examples, and bullet points where helpful."
-    )
-    if material_text:
-        system += f"\n\nSTUDY MATERIAL:\n\"\"\"\n{material_text[:8000]}\n\"\"\"\nGround answers in this material when relevant."
+    prompt=f"""
+Question:
+{question}
 
-    chat = _new_chat(system)
-    # Replay history as context
-    for msg in history[-6:]:
-        if msg.get("role") == "user":
-            await chat.send_message(UserMessage(text=msg["content"]))
-    reply = await chat.send_message(UserMessage(text=user_message))
-    return reply
+Correct Answer:
+{correct}
+
+Student Answer:
+{user_answer}
+
+Reply ONLY YES or NO.
+"""
+
+    result=(await _ask(prompt)).strip().upper()
+
+    return result.startswith("YES")
 
 
-async def generate_notes(material_text: str, style: str) -> str:
-    """Generate summary / flashcards / key points from material."""
-    style_prompts = {
-        "summary": "Write a well-structured chapter summary (300-500 words) with markdown headings and bullet points.",
-        "key_points": "Extract 10-15 key points as a bulleted markdown list.",
-        "flashcards": "Create 8-12 flashcards in markdown as '**Q:** ...' followed by '**A:** ...' pairs.",
-        "definitions": "List the 10 most important terms with concise definitions in markdown.",
+async def generate_performance_feedback(topic, breakdown):
+
+    prompt=f"""
+Quiz Topic:
+{topic}
+
+Results:
+{json.dumps(breakdown)}
+
+Return JSON:
+
+{{
+"summary":"",
+"strong_topics":[],
+"weak_topics":[],
+"recommendations":[],
+"confidence_score":0
+}}
+"""
+
+    text=await _ask(prompt)
+
+    data=_extract_json(text)
+
+    if data:
+        return data
+
+    return {
+        "summary":"Good attempt.",
+        "strong_topics":[],
+        "weak_topics":[],
+        "recommendations":["Practice more"],
+        "confidence_score":50
     }
-    instruction = style_prompts.get(style, style_prompts["summary"])
-    system = "You are a clear, precise study-notes writer. Output clean markdown only."
-    prompt = f"""STUDY MATERIAL:
-\"\"\"
-{material_text[:12000]}
-\"\"\"
 
-Task: {instruction}"""
-    chat = _new_chat(system)
-    return await chat.send_message(UserMessage(text=prompt))
+
+async def chat_with_material(material_text, history, user_message):
+
+    prompt="You are QuizMind AI.\n"
+
+    if material_text:
+        prompt += material_text[:8000]
+
+    prompt += "\nUser:\n"+user_message
+
+    return await _ask(prompt)
+
+
+async def generate_notes(material_text, style):
+
+    prompt=f"""
+Material:
+
+{material_text[:12000]}
+
+Generate {style} notes.
+Use markdown.
+"""
+
+    return await _ask(prompt)
